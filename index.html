@@ -107,6 +107,7 @@ input{user-select:text;-webkit-user-select:text}
 .gml{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 .gbar{grid-column:1/-1;height:8px;background:var(--bg);border-radius:9px;overflow:hidden}.gbar i{display:block;height:100%;background:var(--water);border-radius:9px;transition:width .6s}.gbar i.done{background:var(--mint)}
 .gfoot{display:flex;justify-content:space-between;align-items:center;color:var(--dim);font-size:13px;margin-top:4px}
+.grow.f{grid-template-columns:1fr auto auto}.rm{color:var(--dim);font-size:13px;padding:2px 6px}
 .glab{display:block;font-weight:700;font-size:15px;margin-top:8px}
 dialog .glab input{font-size:18px;margin:6px 0 4px;padding:11px}
 
@@ -162,8 +163,9 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
       <h2>מה שתית היום</h2>
       <div id="log"></div>
       <h2>התחרות עם חברות</h2>
+      <div id="friends"></div>
       <div id="groups"></div>
-      <div class="btns"><button class="ghost" id="gNew">➕ קבוצה חדשה</button><button class="ghost" id="gJoin">הצטרפות עם קוד</button></div>
+      <div class="btns"><button class="ghost" id="fAdd">👭 הוספת חברה</button><button class="ghost" id="gNew">➕ קבוצה חדשה</button><button class="ghost" id="gJoin">הצטרפות עם קוד</button></div>
     </section>
 
     <section id="p-game" hidden>
@@ -227,6 +229,17 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
   <div class="btns" style="justify-content:center"><button class="main" id="pOk">יופי!</button><button class="ghost" id="pUse">לשחק איתה עכשיו</button></div>
 </dialog>
 
+<dialog id="dFriend"><form id="fForm">
+  <h3 id="fTitle"></h3>
+  <label class="glab">השם שלך, כמו שהחברות יראו<input id="fName" maxlength="20" autocomplete="nickname"></label>
+  <div id="fInvite"><p class="dim" style="margin-top:8px">שולחים לחברה קישור. כשהיא פותחת אותו, אתן רואות אחת את השנייה.</p>
+    <div class="btns" style="margin-top:8px"><button type="button" class="main" id="fShare">📤 שליחת קישור לחברה</button></div></div>
+  <label class="glab" id="fCodeL">או קוד שקיבלת מחברה<input id="fCode" maxlength="8" autocapitalize="off" autocomplete="off" spellcheck="false" dir="ltr"></label>
+  <p class="dim" id="fErr" role="alert" style="color:#d6336c;min-height:1.5em"></p>
+  <p class="dim">החברה רואה רק את השם, כמה שתית היום וב-7 הימים האחרונים, והרצף.</p>
+  <div class="btns"><button class="main" id="fOk">הוספה</button><button class="ghost" type="button" id="fCancel">סגירה</button></div>
+</form></dialog>
+
 <dialog id="dGroup"><form id="gForm">
   <h3 id="gTitle"></h3>
   <label class="glab">השם שלך, כמו שהחברות יראו<input id="gName" maxlength="20" autocomplete="nickname"></label>
@@ -250,7 +263,7 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
 <script>
 'use strict';
 const $=id=>document.getElementById(id), KEY='legima-v1', SHIELD_ML=500;
-const fresh=()=>({goal:1500,wake:8,sleep:23,days:{},spent:0,owned:['tipi'],skin:'tipi',game2:true,game3:true,bought:{shield:0,wings:0,rocket:0},usedP:{shield:0,wings:0,rocket:0},best:0,bonus:0,spins:{day:0,gold:0},setup:false,name:'',groups:[]});
+const fresh=()=>({goal:1500,wake:8,sleep:23,days:{},spent:0,owned:['tipi'],skin:'tipi',game2:true,game3:true,bought:{shield:0,wings:0,rocket:0},usedP:{shield:0,wings:0,rocket:0},best:0,bonus:0,spins:{day:0,gold:0},setup:false,name:'',groups:[],friends:[],myCode:''});
 // Data from the old snake version: refund its skins and clear its high score.
 function migrate(o){
   if(!o||typeof o!=='object') return o;
@@ -258,6 +271,8 @@ function migrate(o){
   if(!o.game3){delete o.used;Object.assign(o,{best:0,game3:true,bought:fresh().bought,usedP:fresh().usedP});} // heights from the older games are not comparable
   o.bonus??=0; o.spins??={day:0,gold:0};
   o.name=typeof o.name==='string'?o.name.slice(0,20):'';
+  o.friends=Array.isArray(o.friends)?o.friends.filter(x=>x&&typeof x.uid==='string'&&/^[\w-]{6,128}$/.test(x.uid)).slice(0,30).map(x=>({uid:x.uid})):[];
+  o.myCode=typeof o.myCode==='string'&&/^[a-z2-9]{8}$/.test(o.myCode)?o.myCode:'';
   o.groups=Array.isArray(o.groups)?o.groups.filter(g=>g&&/^[a-z2-9]{8}$/.test(g.code)&&typeof g.name==='string').slice(0,5).map(g=>({code:g.code,name:g.name.slice(0,30)})):[];
   return o;
 }
@@ -871,8 +886,8 @@ function myRow(){
   return {name:S.name,skin:S.skin,day:t,ml:total(t),goal:S.days[t]?S.days[t].goal:S.goal,streak:st.streak,week,at:Date.now()};
 }
 // Called after every change to the log; batched so a burst of taps sends once.
-function syncGroups(){if(!S.groups.length)return;clearTimeout(GR.t);GR.t=setTimeout(async()=>{
-  try{const f=await fb(), r=myRow(); await Promise.all(S.groups.map(g=>gref(f,g.code).child('m/'+f.uid).set(r)));}catch(e){}
+function syncGroups(){if(!S.groups.length&&!S.friends.length&&!S.myCode)return;clearTimeout(GR.t);GR.t=setTimeout(async()=>{
+  try{const f=await fb(), r=myRow(); await Promise.all([...S.groups.map(g=>gref(f,g.code).child('m/'+f.uid).set(r)),...(S.friends.length||S.myCode?[uref(f,f.uid).child('p').set(r)]:[])]);}catch(e){}
 },1200);}
 async function watchGroups(){
   if(!S.groups.length) return;
@@ -904,11 +919,29 @@ async function invite(g){
   try{await navigator.clipboard.writeText(text+'\n'+url);toast('הקישור הועתק. אפשר להדביק אותו בוואטסאפ');}
   catch(e){prompt('הקישור להזמנה:',url);}
 }
+// Shared table rows for a group or the friends list. rows: {id,name,ml,goal,streak}
+function addRows(card,rows,me,onRemove){
+  rows.sort((a,c)=>c.ml-a.ml||c.streak-a.streak).forEach((m,i)=>{
+    const r=document.createElement('div'); r.className='grow'+(m.id===me?' me':'')+(onRemove?' f':'');
+    const n=document.createElement('span'); n.className='gname'; n.textContent=`${['🥇','🥈','🥉'][i]||(i+1)+'.'} ${m.name}${m.id===me?' (אני)':''}`;
+    const v=document.createElement('span'); v.className='gml'; v.textContent=`${(m.ml/1000).toFixed(1)} ל׳`+(m.streak?` · 🔥${m.streak}`:'');
+    const bar=document.createElement('div'); bar.className='gbar'; const fill=document.createElement('i'); fill.style.width=Math.min(100,m.ml/m.goal*100)+'%'; if(m.ml>=m.goal) fill.className='done'; bar.append(fill);
+    r.append(n,v);
+    if(onRemove){const x=document.createElement('button');x.className='rm';x.textContent='✕';x.setAttribute('aria-label','הסרת '+m.name);x.hidden=m.id===me;x.onclick=()=>onRemove(m);r.append(x);}
+    r.append(bar); card.append(r);
+  });
+}
+// A saved row from the server, made safe and counted only for today.
+function normRow(id,m){
+  const t=today();
+  return {id,name:cleanName(m.name)||'חברה',ml:m.day===t?Math.max(0,+m.ml||0):0,goal:Math.max(500,+m.goal||1500),streak:m.day===t||m.day===shift(t,-1)?+m.streak||0:0};
+}
 function renderGroups(){
+  renderFriends();
   const box=$('groups'); if(!box) return; box.textContent='';
-  if(!S.groups.length){const p=document.createElement('p');p.className='dim';p.textContent='פותחים קבוצה, שולחים קישור לחברות, וכל אחת רואה כמה כולן שתו היום.';box.append(p);}
-  if(GR.err&&S.groups.length){const p=document.createElement('p');p.className='dim';p.textContent='אין חיבור כרגע, הטבלה תתעדכן כשיחזור האינטרנט.';box.append(p);}
-  const t=today(), old=Date.now()-14*864e5;
+  if(!S.groups.length&&!S.friends.length){const p=document.createElement('p');p.className='dim';p.textContent='מוסיפים חברה אחת או פותחים קבוצה, ורואות מי שתתה יותר היום.';box.append(p);}
+  if(GR.err&&(S.groups.length||S.friends.length)){const p=document.createElement('p');p.className='dim';p.textContent='אין חיבור כרגע, הטבלה תתעדכן כשיחזור האינטרנט.';box.append(p);}
+  const old=Date.now()-14*864e5;
   S.groups.forEach(g=>{
     const card=document.createElement('div'); card.className='group';
     const head=document.createElement('div'); head.className='ghead';
@@ -918,16 +951,8 @@ function renderGroups(){
     const b=GR.boards[g.code];
     if(!b){const p=document.createElement('p');p.className='dim';p.textContent='טוען...';card.append(p);}
     else{
-      const rows=Object.entries(b.m).filter(([,m])=>m&&typeof m.name==='string'&&m.at>old)
-        .map(([id,m])=>({id,name:m.name,ml:m.day===t?+m.ml||0:0,goal:+m.goal||1500,streak:m.day===t||m.day===shift(t,-1)?+m.streak||0:0,skin:m.skin}))
-        .sort((a,c)=>c.ml-a.ml||c.streak-a.streak);
-      rows.forEach((m,i)=>{
-        const r=document.createElement('div'); r.className='grow'+(m.id===b.me?' me':'');
-        const n=document.createElement('span'); n.className='gname'; n.textContent=`${['🥇','🥈','🥉'][i]||(i+1)+'.'} ${m.name}${m.id===b.me?' (אני)':''}`;
-        const v=document.createElement('span'); v.className='gml'; v.textContent=`${(m.ml/1000).toFixed(1)} ל׳`+(m.streak?` · 🔥${m.streak}`:'');
-        const bar=document.createElement('div'); bar.className='gbar'; const fill=document.createElement('i'); fill.style.width=Math.min(100,m.ml/m.goal*100)+'%'; if(m.ml>=m.goal) fill.className='done'; bar.append(fill);
-        r.append(n,v,bar); card.append(r);
-      });
+      const rows=Object.entries(b.m).filter(([,m])=>m&&typeof m.name==='string'&&m.at>old).map(([id,m])=>normRow(id,m));
+      addRows(card,rows,b.me);
       if(rows.length<2){const p=document.createElement('p');p.className='dim';p.textContent='עוד אין כאן חברות. שלחי להן את הקישור!';card.append(p);}
     }
     const foot=document.createElement('div'); foot.className='gfoot';
@@ -936,7 +961,106 @@ function renderGroups(){
     foot.append(c,lv); card.append(foot); box.append(card);
   });
 }
+
+/* ---- single friends: everyone has a personal code; adding is mutual, no group needed ---- */
+const FR={subs:{},prof:{},inbox:null};
+const uref=(f,uid)=>f.db.ref('legima/u/'+uid);
+async function ensureCode(f){
+  if(S.myCode){const s=await f.db.ref('legima/c/'+S.myCode).get(); if(s.val()===f.uid) return S.myCode;}
+  for(let i=0;i<5;i++){const c=newCode(); try{await f.db.ref('legima/c/'+c).set(f.uid); S.myCode=c; save(); return c;}catch(e){}}
+  throw new Error('nocode');
+}
+async function watchFriends(){
+  if(!S.friends.length&&!S.myCode) return;
+  let f; try{f=await fb();}catch(e){return;}
+  if(!FR.inbox){
+    // Whoever adds me writes their id here, so the friendship shows up on both phones.
+    FR.inbox=uref(f,f.uid).child('f');
+    FR.inbox.on('value',s=>{let add=0; Object.keys(s.val()||{}).forEach(id=>{if(id!==f.uid&&S.friends.length<30&&!S.friends.some(x=>x.uid===id)){S.friends.push({uid:id});add++;}});
+      if(add){save();watchFriends();syncGroups();renderGroups();toast(add===1?'חברה חדשה הוסיפה אותך!':'חברות חדשות הוסיפו אותך!');}},()=>{});
+  }
+  S.friends.forEach(fr=>{
+    if(FR.subs[fr.uid]) return;
+    const r=uref(f,fr.uid).child('p'); FR.subs[fr.uid]=r;
+    r.on('value',s=>{FR.prof[fr.uid]=s.val();renderGroups();},()=>{});
+  });
+}
+async function addFriend(code){
+  const f=await fb(), s=await f.db.ref('legima/c/'+code).get();
+  if(!s.exists()) throw new Error('nofriend');
+  const uid=s.val(); if(uid===f.uid) throw new Error('self');
+  if(!S.friends.some(x=>x.uid===uid)){ if(S.friends.length>=30) throw new Error('full'); S.friends.push({uid}); }
+  save();
+  await uref(f,uid).child('f/'+f.uid).set(true);
+  await uref(f,f.uid).child('p').set(myRow());
+  watchFriends(); renderGroups();
+  const n=(await uref(f,uid).child('p/name').get()).val();
+  return cleanName(n)||'החברה';
+}
+async function removeFriend(m){
+  if(!confirm(`להסיר את ${m.name} מהחברות? גם את תיעלמי מהרשימה שלה.`)) return;
+  try{const f=await fb(); await Promise.all([uref(f,m.id).child('f/'+f.uid).remove(),uref(f,f.uid).child('f/'+m.id).remove()]);
+    if(FR.subs[m.id]){FR.subs[m.id].off();delete FR.subs[m.id];}}
+  catch(e){return toast('אין חיבור לאינטרנט. אפשר לנסות שוב אחר כך');}
+  S.friends=S.friends.filter(x=>x.uid!==m.id); delete FR.prof[m.id]; save(); renderGroups(); toast('הוסרה מהחברות');
+}
+async function inviteFriend(){
+  let code; try{const f=await fb(); code=await ensureCode(f); await uref(f,f.uid).child('p').set(myRow()); watchFriends();}
+  catch(e){return toast('אין חיבור לאינטרנט, נסי שוב');}
+  renderGroups();
+  const url=location.origin+location.pathname.replace(/index\.html$/,'')+'?friend='+code, text=`בואי נתחרה מי שותה יותר מים 💧 באפליקציה לגימה. הקוד שלי: ${code}`;
+  try{ if(navigator.share){await navigator.share({title:'לגימה',text,url});return;} }catch(e){if(e.name==='AbortError')return;}
+  try{await navigator.clipboard.writeText(text+'\n'+url);toast('הקישור הועתק. אפשר להדביק אותו בוואטסאפ');}
+  catch(e){prompt('הקישור לחברה:',url);}
+}
+function renderFriends(){
+  const box=$('friends'); if(!box) return; box.textContent=''; if(!S.friends.length) return;
+  const card=document.createElement('div'); card.className='group';
+  const head=document.createElement('div'); head.className='ghead';
+  const h=document.createElement('b'); h.textContent='החברות שלי';
+  const add=document.createElement('button'); add.className='main small'; add.textContent='הוספת חברה'; add.onclick=()=>friendDialog();
+  head.append(h,add); card.append(head);
+  const me=myRow(), rows=[normRow('me',me)];
+  S.friends.forEach(fr=>{const p=FR.prof[fr.uid]; rows.push(p?normRow(fr.uid,p):{id:fr.uid,name:'חברה (עוד לא נטען)',ml:0,goal:1500,streak:0});});
+  addRows(card,rows,'me',removeFriend);
+  if(S.myCode){const foot=document.createElement('div');foot.className='gfoot';foot.textContent='הקוד שלי: '+S.myCode;card.append(foot);}
+  box.append(card);
+}
+function friendDialog(code,fromName){
+  const d=$('dFriend'); d.dataset.code=code||'';
+  $('fTitle').textContent=code?`${fromName} רוצה להתחרות איתך`:'הוספת חברה';
+  $('fInvite').hidden=!!code; $('fCodeL').hidden=!!code;
+  $('fOk').textContent=code?'בואי נתחרה!':'הוספה';
+  $('fName').value=S.name; $('fCode').value=''; $('fErr').textContent=''; d.showModal();
+}
+function nameOk(){const n=cleanName($('fName').value); if(!n){$('fErr').textContent='צריך לכתוב שם שהחברות יראו.';return false;} if(n!==S.name){S.name=n;save();syncGroups();} return true;}
+$('fAdd').onclick=()=>friendDialog();
+$('fCancel').onclick=()=>$('dFriend').close();
+$('fShare').onclick=()=>{if(nameOk()) inviteFriend();};
+$('fForm').onsubmit=async e=>{
+  e.preventDefault(); const d=$('dFriend'), err=$('fErr'); if(!nameOk()) return;
+  const code=d.dataset.code||$('fCode').value.trim().toLowerCase();
+  if(!CODE_RE.test(code)) return err.textContent='הקוד הוא 8 אותיות ומספרים באנגלית.';
+  if(code===S.myCode) return err.textContent='זה הקוד שלך 🙂 צריך את הקוד של החברה.';
+  err.textContent='מתחבר...'; $('fOk').disabled=true;
+  try{const n=await addFriend(code); d.close(); toast(`${n} ואת חברות עכשיו! 💧`);}
+  catch(x){err.textContent=x.message==='nofriend'?'לא מצאתי חברה עם הקוד הזה.':x.message==='self'?'זה הקוד שלך 🙂':x.message==='full'?'אפשר עד 30 חברות.':'אין חיבור לאינטרנט, נסי שוב.';}
+  finally{$('fOk').disabled=false;}
+};
+// A friend link: ?friend=CODE
+(async()=>{
+  const code=new URLSearchParams(location.search).get('friend'); if(!code) return;
+  history.replaceState(null,'',location.pathname);
+  if(!CODE_RE.test(code)) return toast('הקישור הזה לא תקין');
+  try{const f=await fb(), s=await f.db.ref('legima/c/'+code).get(); if(!s.exists()) return toast('לא מצאתי את החברה מהקישור');
+    if(s.val()===f.uid) return toast('זה הקישור שלך. שולחים אותו לחברה 🙂');
+    if(S.friends.some(x=>x.uid===s.val())) return toast('אתן כבר חברות');
+    const n=cleanName((await uref(f,s.val()).child('p/name').get()).val())||'חברה';
+    const go=()=>friendDialog(code,n); if($('dSetup').open) $('dSetup').addEventListener('close',go,{once:true}); else go();}
+  catch(e){toast('אין חיבור לאינטרנט, אז אי אפשר להוסיף חברה עכשיו. אפשר להיכנס שוב לקישור אחר כך');}
+})();
 // One dialog for creating a group, joining by code and accepting an invite link.
+
 function groupDialog(mode,code,gname){
   const d=$('dGroup'); d.dataset.mode=mode; d.dataset.code=code||'';
   $('gTitle').textContent=mode==='new'?'קבוצה חדשה':mode==='code'?'הצטרפות עם קוד':`הוזמנת לקבוצה "${gname}"`;
@@ -990,7 +1114,7 @@ $('dSetup').oncancel=e=>e.preventDefault();
 
 go('today');
 if(!S.setup) $('dSetup').showModal();
-watchGroups(); syncGroups();
+watchGroups(); watchFriends(); syncGroups();
 if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
