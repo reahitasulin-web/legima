@@ -98,6 +98,17 @@ canvas{width:100%;height:100%;display:block;border-radius:14px;touch-action:none
 .field{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .field input{width:104px;background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:9px;font-size:16px;text-align:center}
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+input{user-select:text;-webkit-user-select:text}
+.group{background:var(--panel);border-radius:16px;padding:12px 14px;margin-top:10px}
+.ghead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}.ghead b{font-size:17px}
+.main.small{padding:8px 12px;font-size:14px;flex:none}
+.grow{display:grid;grid-template-columns:1fr auto;gap:3px 10px;padding:7px 0}
+.grow.me .gname{font-weight:700}
+.gml{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.gbar{grid-column:1/-1;height:8px;background:var(--bg);border-radius:9px;overflow:hidden}.gbar i{display:block;height:100%;background:var(--water);border-radius:9px;transition:width .6s}.gbar i.done{background:var(--mint)}
+.gfoot{display:flex;justify-content:space-between;align-items:center;color:var(--dim);font-size:13px;margin-top:4px}
+.glab{display:block;font-weight:700;font-size:15px;margin-top:8px}
+dialog .glab input{font-size:18px;margin:6px 0 4px;padding:11px}
 
 dialog{border:0;border-radius:20px;background:var(--panel);color:var(--ink);width:min(90vw,380px);padding:22px}
 dialog::backdrop{background:#2d2a5a80}
@@ -150,6 +161,9 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
       </div>
       <h2>מה שתית היום</h2>
       <div id="log"></div>
+      <h2>התחרות עם חברות</h2>
+      <div id="groups"></div>
+      <div class="btns"><button class="ghost" id="gNew">➕ קבוצה חדשה</button><button class="ghost" id="gJoin">הצטרפות עם קוד</button></div>
     </section>
 
     <section id="p-game" hidden>
@@ -213,6 +227,16 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
   <div class="btns" style="justify-content:center"><button class="main" id="pOk">יופי!</button><button class="ghost" id="pUse">לשחק איתה עכשיו</button></div>
 </dialog>
 
+<dialog id="dGroup"><form id="gForm">
+  <h3 id="gTitle"></h3>
+  <label class="glab">השם שלך, כמו שהחברות יראו<input id="gName" maxlength="20" autocomplete="nickname"></label>
+  <label class="glab" id="gGroupL">שם הקבוצה<input id="gGroup" maxlength="30" placeholder="למשל: הבנות שותות"></label>
+  <label class="glab" id="gCodeL">הקוד שקיבלת<input id="gCode" maxlength="8" autocapitalize="off" autocomplete="off" spellcheck="false" dir="ltr"></label>
+  <p class="dim" id="gErr" role="alert" style="color:#d6336c;min-height:1.5em"></p>
+  <p class="dim">לקבוצה נשלחים רק השם, כמה שתית היום וב-7 הימים האחרונים, והרצף.</p>
+  <div class="btns"><button class="main" id="gOk">אישור</button><button class="ghost" type="button" id="gCancel">ביטול</button></div>
+</form></dialog>
+
 <dialog id="dSetup">
   <h3>מה היעד היומי שלך?</h3>
   <p class="dim">מחצי ליטר ביום קל יותר לבנות הרגל בהדרגה. אפשר לשנות בכל רגע.</p>
@@ -226,13 +250,15 @@ dialog input{width:100%;background:var(--bg);border:1.5px solid var(--line);bord
 <script>
 'use strict';
 const $=id=>document.getElementById(id), KEY='legima-v1', SHIELD_ML=500;
-const fresh=()=>({goal:1500,wake:8,sleep:23,days:{},spent:0,owned:['tipi'],skin:'tipi',game2:true,game3:true,bought:{shield:0,wings:0,rocket:0},usedP:{shield:0,wings:0,rocket:0},best:0,bonus:0,spins:{day:0,gold:0},setup:false});
+const fresh=()=>({goal:1500,wake:8,sleep:23,days:{},spent:0,owned:['tipi'],skin:'tipi',game2:true,game3:true,bought:{shield:0,wings:0,rocket:0},usedP:{shield:0,wings:0,rocket:0},best:0,bonus:0,spins:{day:0,gold:0},setup:false,name:'',groups:[]});
 // Data from the old snake version: refund its skins and clear its high score.
 function migrate(o){
   if(!o||typeof o!=='object') return o;
   if(!o.game2) Object.assign(o,{spent:0,owned:['tipi'],skin:'tipi',game2:true});
   if(!o.game3){delete o.used;Object.assign(o,{best:0,game3:true,bought:fresh().bought,usedP:fresh().usedP});} // heights from the older games are not comparable
   o.bonus??=0; o.spins??={day:0,gold:0};
+  o.name=typeof o.name==='string'?o.name.slice(0,20):'';
+  o.groups=Array.isArray(o.groups)?o.groups.filter(g=>g&&/^[a-z2-9]{8}$/.test(g.code)&&typeof g.name==='string').slice(0,5).map(g=>({code:g.code,name:g.name.slice(0,30)})):[];
   return o;
 }
 let S=fresh();
@@ -266,7 +292,7 @@ function stats(){
 function drink(ml){
   const k=today(), was=met(k), before=stats();
   (S.days[k]=S.days[k]||{goal:S.goal,log:[]}).log.push({t:Date.now(),ml});
-  save(); render();
+  save(); render(); syncGroups();
   if(navigator.vibrate) navigator.vibrate(30);
   const now=stats();
   if(!was&&met(k)){ party(); toast(`עמדת ביעד! ‏+${now.points-before.points} נקודות וזריקה בגלגל`+(now.spins.gold>before.spins.gold?'. 30 ימים ברצף, גלגל הזהב מחכה לך!':`, רצף של ${now.streak}`)); }
@@ -301,13 +327,13 @@ function render(){
     b.onclick=()=>{
       const pts=stats().points; const [gone]=log.splice(i,1);
       if(stats().points<0){log.splice(i,0,gone);return toast('אי אפשר לבטל: הנקודות מהיום הזה כבר נוצלו בחנות');}
-      save();render();toast(`בוטל. עכשיו ${fmt(total(k))} מ״ל`+(stats().points<pts?', והנקודות ירדו':''));
+      save();render();syncGroups();toast(`בוטל. עכשיו ${fmt(total(k))} מ״ל`+(stats().points<pts?', והנקודות ירדו':''));
     };
     r.append(s,b); L.append(r);
   });
   $('shields').textContent=perkCount('shield',st); $('best').textContent=S.best;
   if(!G.on&&!G.ended) idle();
-  renderShop(st); renderMore(st); renderWheel(st);
+  renderShop(st); renderMore(st); renderWheel(st); renderGroups();
   $('wheelDot').hidden=!(spinsLeft('day',st)+spinsLeft('gold',st));
 }
 function renderMore(st){
@@ -334,7 +360,7 @@ $('fGoal').onchange=e=>{
   if(!(v>=500&&v<=5000)){toast('אפשר לבחור יעד בין 500 ל-5,000 מ״ל');e.target.value=S.goal;return;}
   setGoal(v);
   if(stats().points<0){S.goal=old;if(d)d.goal=oldDay;e.target.value=old;return toast('נקודות מהיום כבר נוצלו. אפשר להעלות את היעד מחר');}
-  save();render();toast('היעד עודכן');
+  save();render();syncGroups();toast('היעד עודכן');
 };
 function hours(){
   const w=Math.round(+$('fWake').value), s=Math.round(+$('fSleep').value);
@@ -567,7 +593,8 @@ w.onpointerup=e=>{if(!WH.drag||WH.drag.id!==e.pointerId)return;const p=WH.pull;W
 w.onpointercancel=()=>{WH.drag=WH.pull=null;};}
 
 /* ---- jungle sling game: pull down, let go, fly up ---- */
-const W=360,H=600,PULL=150,REST=34,POWER=8.5,CATCHV=430,GRAV=1100,CATCH=42,BR=17,TRUNK=16;
+// Softer, floatier tuning: lower gravity (same heights, slower flight), bigger catch zone, smaller hitboxes.
+const W=360,H=600,PULL=150,REST=34,POWER=7.7,CATCHV=600,GRAV=900,CATCH=54,BR=17,TRUNK=16,DRAG=1.3;
 const cv=$('cv'), cx=cv.getContext('2d'); cv.width=W*2; cv.height=H*2; cx.scale(2,2);
 const G={on:false,ended:false,raf:0,score:0,pick:{}};
 const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -578,37 +605,37 @@ const buzz=ms=>{if(navigator.vibrate)navigator.vibrate(ms);};
 const CYCLE=3;
 const bladeX=(b,t)=>b.x+Math.sin(t*b.w+b.ph)*b.amp;
 const phase=(b,t)=>(t+b.ph)%CYCLE;
-const laserOn=(b,t)=>phase(b,t)<1.1;
+const laserOn=(b,t)=>phase(b,t)<.9;
 const warning=(b,t)=>phase(b,t)>CYCLE-.45;
 function crushLen(b,t){const u=phase(b,t), open=38, shut=W/2;
   return u<.12?open+(shut-open)*u/.12:u<.5?shut:u<1.1?shut-(shut-open)*(u-.5)/.6:open;}
 function hits(b,h,t){
-  if(b.kind==='blade') return Math.hypot(h.x-bladeX(b,t),h.y-b.y)<BR+16;
-  if(b.kind==='laser') return laserOn(b,t)&&Math.abs(h.y-b.y)<19;
-  if(b.kind==='crush'){const l=crushLen(b,t);return l>60&&Math.abs(h.y-b.y)<36&&(h.x<l+13||h.x>W-l-13);}
+  if(b.kind==='blade') return Math.hypot(h.x-bladeX(b,t),h.y-b.y)<BR+9;
+  if(b.kind==='laser') return laserOn(b,t)&&Math.abs(h.y-b.y)<12;
+  if(b.kind==='crush'){const l=crushLen(b,t);return l>70&&Math.abs(h.y-b.y)<26&&(h.x<l+4||h.x>W-l-4);}
   return false;
 }
 // One step of free flight, shared by the game and the aiming dots.
 function fly(h,dt,k){
   h.vy+=GRAV*dt;
-  for(const b of G.obs) if(b.kind==='fan'&&b.i>G.cur&&!b.off&&Math.abs(h.y-b.y)<70) h.vx+=b.dir*1150*(k.wind??1)*dt;
+  for(const b of G.obs) if(b.kind==='fan'&&b.i>G.cur&&!b.off&&Math.abs(h.y-b.y)<70) h.vx+=b.dir*800*(k.wind??1)*dt;
   h.x+=h.vx*dt; h.y+=h.vy*dt;
   const e=TRUNK+21; if(h.x<e){h.x=e;h.vx=Math.abs(h.vx)*.75;} if(h.x>W-e){h.x=W-e;h.vx=-Math.abs(h.vx)*.75;}
 }
 function grow(){
   while(G.pts.length<G.cur+9){
-    const i=G.pts.length, p=G.pts[i-1], hard=Math.min(1,i/60);
+    const i=G.pts.length, p=G.pts[i-1], hard=Math.min(1,i/100);
     // Uneven spacing: short hops, normal gaps and the odd long jump.
-    const roll=Math.random(), gap=i<3?rnd(130,170):roll<.25?rnd(95,130):roll<.75?rnd(150,205):rnd(215,255+30*hard);
-    const n={i,x:clamp(p.x+rnd(-120,120),62,W-62),y:p.y-gap,held:0};
-    n.red=i>3&&!(p.red&&G.pts[i-2].red)&&Math.random()<.16+.2*hard;
-    n.life=n.red?2.4-.5*hard:8-2.5*hard;
+    const roll=Math.random(), gap=i<3?rnd(130,160):roll<.3?rnd(95,130):roll<.8?rnd(145,195):rnd(205,240+30*hard);
+    const n={i,x:clamp(p.x+rnd(-100,100),62,W-62),y:p.y-gap,held:0};
+    n.red=i>5&&!(p.red||G.pts[i-2].red)&&Math.random()<.1+.2*hard;
+    n.life=n.red?3.4-.6*hard:11-3*hard;
     G.pts.push(n);
     // Nothing that needs waiting for right after a red point, which gives no time to wait.
-    if(i>3&&!p.red&&gap>=150&&Math.random()<.5+.3*hard){
-      const pool=i<7?['blade','fan']:i<12?['blade','fan','laser']:['blade','fan','laser','crush'];
+    if(i>5&&!p.red&&gap>=150&&Math.random()<.3+.4*hard){
+      const pool=i<10?['blade','fan']:i<18?['blade','fan','laser']:['blade','fan','laser','crush'];
       const kind=pool[Math.floor(Math.random()*pool.length)], amp=rnd(70,100);
-      G.obs.push({kind,i,x:clamp((p.x+n.x)/2,amp+45,W-amp-45),y:(p.y+n.y)/2,amp,w:2+1*hard,ph:rnd(0,6),dir:Math.random()<.5?-1:1});
+      G.obs.push({kind,i,x:clamp((p.x+n.x)/2,amp+45,W-amp-45),y:(p.y+n.y)/2,amp,w:1.4+1*hard,ph:rnd(0,6),dir:Math.random()<.5?-1:1});
     }
   }
 }
@@ -622,7 +649,7 @@ const note=(x,y,s)=>G.notes.push({x:clamp(x,70,W-70),y,s,l:1.3});
 const LEAVES=['#4fc45a','#8ee06a','#2fa66a'];
 function pop(){burst(G.head.x,G.head.y,[skinOf(S.skin).c,'#fff','#ffd84d'],36,330);G.state='pop';G.wait=.8;G.shake=1;G.drag=G.pull=null;buzz(60);}
 function grab(q){
-  const up=q.i-G.cur; G.cur=q.i; G.score=q.i; G.state='hold'; G.tied=false; q.held=0; q.gone=false; grow();
+  const up=q.i-G.cur; if(up) q.held=0; G.cur=q.i; G.score=q.i; G.state='hold'; G.tied=false; q.gone=false; grow();
   burst(q.x,q.y,LEAVES,9,170); buzz(12);
   if(up>1&&G.t>.2&&up<12) note(q.x,q.y-30,`דילוג! +${up}`);
 }
@@ -651,10 +678,10 @@ function update(dt){
     const n=Math.max(1,Math.ceil(dt/.008)), d=dt/n;
     for(let i=0;i<n&&G.state==='fly';i++){
       fly(h,d,k); const t=G.t-dt+d*(i+1);
-      if(G.tied&&(h.y<p.y+8||h.vy>0)){G.tied=false;p.gone=true;burst(p.x,p.y,LEAVES,10,200);}
+      if(G.tied&&(h.y<p.y+8||h.vy>0)) G.tied=false; // the flower stays, so a missed jump can fall back onto it
       for(const b of G.obs) if(b.i>G.cur&&!b.off&&hits(b,h,t)&&hurt(b)) return;
       // A fast flyer shoots past low flowers; it grabs on once it slows down, so a harder pull really goes farther.
-      const q=h.vy>-CATCHV&&G.pts.find(q=>q.i>G.cur&&!q.gone&&dist(q,h)<CATCH+(k.grab||0));
+      const q=h.vy>-CATCHV&&G.pts.find(q=>(q.i>G.cur||(q.i===G.cur&&!G.tied&&h.vy>0))&&!q.gone&&dist(q,h)<CATCH+(k.grab||0));
       if(q){h.vx*=.35;h.vy*=.35;grab(q);}
     }
     if(G.state==='fly'){
@@ -667,7 +694,7 @@ function update(dt){
     }
   }
   const now=G.pts[G.cur], aim=G.state==='hold'?now.y-H*.55:Math.min(G.cam,h.y-H*.32);
-  G.cam+=(aim-G.cam)*Math.min(1,dt*(G.state==='hold'?6:12));
+  G.cam+=(aim-G.cam)*Math.min(1,dt*(G.state==='hold'?5:9));
 }
 
 /* ---- jungle drawing ---- */
@@ -747,7 +774,11 @@ function draw(){
   G.obs.forEach(b=>drawObstacle(x,b));
   if(G.pull&&G.state==='hold'&&Math.hypot(G.pull.x,G.pull.y)>25){
     const s={x:p.x+G.pull.x,y:p.y+REST+G.pull.y,...launchV(k)};
-    for(let i=1;i<=112;i++){fly(s,.008,k);if(s.vy>60)break;if(i%7===0)circ(x,s.x,s.y,5.6-i*.03,i%14?'#fff':'#ff7fb0');}
+    // The dotted path runs all the way to the flower it would land on, and that flower gets a ring.
+    let hit=null;
+    for(let i=1;i<=260&&!hit;i++){fly(s,.008,k);if(s.vy>420)break;if(i%7===0)circ(x,s.x,s.y,Math.max(2.5,5.6-i*.018),i%14?'#fff':'#ff7fb0');
+      if(s.vy>-CATCHV) hit=G.pts.find(q=>q.i>G.cur&&!q.gone&&dist(q,s)<CATCH+(k.grab||0));}
+    if(hit){x.strokeStyle='#4fdba4';x.lineWidth=5;x.setLineDash([9,7]);x.beginPath();x.arc(hit.x,hit.y,34+Math.sin((G.amb||0)*8)*3,0,7);x.stroke();x.setLineDash([]);}
   }
   if(G.state!=='pop'){
     if(left<1){const a0=-Math.PI/2,a1=a0+Math.max(0,left)*Math.PI*2;x.fillStyle=p.red||left<.4?'#ff3d2e':'#8a5cf0';x.beginPath();x.arc(p.x,p.y,29,a0,a1);x.arc(p.x,p.y,24.5,a1,a0,true);x.fill();}
@@ -802,7 +833,7 @@ cv.onpointerdown=e=>{
 };
 cv.onpointermove=e=>{
   if(!G.drag||G.drag.id!==e.pointerId) return;
-  const k=W/cv.getBoundingClientRect().width, dx=(e.clientX-G.drag.x)*k, dy=Math.max(0,(e.clientY-G.drag.y)*k), l=Math.hypot(dx,dy), s=l>PULL?PULL/l:1;
+  const k=W/cv.getBoundingClientRect().width, dx=(e.clientX-G.drag.x)*k*DRAG, dy=Math.max(0,(e.clientY-G.drag.y)*k*DRAG), l=Math.hypot(dx,dy), s=l>PULL?PULL/l:1;
   G.pull={x:dx*s,y:dy*s};
 };
 cv.onpointerup=e=>{
@@ -815,6 +846,129 @@ cv.onpointerup=e=>{
   letGo();
 };
 cv.onpointercancel=letGo;
+
+/* ---- friend groups: a shared leaderboard through Firebase (only totals are shared, never the log) ---- */
+const FBCONF={apiKey:"AIzaSyBpoJ0uacdUrpgoulhtlU_16v6hNdz3YKE",authDomain:"mamfis-game.firebaseapp.com",
+  databaseURL:"https://mamfis-game-default-rtdb.europe-west1.firebasedatabase.app",projectId:"mamfis-game",appId:"1:571057193227:web:03a1527e3332a67c5f620e"};
+const CODE_RE=/^[a-z2-9]{8}$/, GR={fb:null,boards:{},subs:{},err:false,t:0};
+const cleanName=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,20);
+function loadJs(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s);});}
+function fb(){
+  return GR.fb||=(async()=>{
+    const v='https://www.gstatic.com/firebasejs/10.12.2/';
+    if(!window.firebase) await loadJs(v+'firebase-app-compat.js');
+    await Promise.all([loadJs(v+'firebase-auth-compat.js'),loadJs(v+'firebase-database-compat.js')]);
+    const app=firebase.initializeApp(FBCONF,'legima'), auth=app.auth();
+    // Wait for a saved sign-in before making a new one, so the same phone keeps the same member id.
+    let u=await new Promise(r=>{const off=auth.onAuthStateChanged(x=>{off();r(x);});});
+    if(!u) u=(await auth.signInAnonymously()).user;
+    GR.err=false; return {db:app.database(),uid:u.uid};
+  })().catch(e=>{GR.fb=null;GR.err=true;renderGroups();throw e;});
+}
+const gref=(f,code)=>f.db.ref('legima/g/'+code);
+function myRow(){
+  const t=today(), st=stats(); let week=0; for(let i=0;i<7;i++) week+=total(shift(t,-i));
+  return {name:S.name,skin:S.skin,day:t,ml:total(t),goal:S.days[t]?S.days[t].goal:S.goal,streak:st.streak,week,at:Date.now()};
+}
+// Called after every change to the log; batched so a burst of taps sends once.
+function syncGroups(){if(!S.groups.length)return;clearTimeout(GR.t);GR.t=setTimeout(async()=>{
+  try{const f=await fb(), r=myRow(); await Promise.all(S.groups.map(g=>gref(f,g.code).child('m/'+f.uid).set(r)));}catch(e){}
+},1200);}
+async function watchGroups(){
+  if(!S.groups.length) return;
+  let f; try{f=await fb();}catch(e){return;}
+  S.groups.forEach(g=>{
+    if(GR.subs[g.code]) return;
+    const ref=gref(f,g.code); GR.subs[g.code]=ref;
+    ref.on('value',s=>{const v=s.val()||{}; if(typeof v.n==='string'&&v.n!==g.name){g.name=v.n;save();} GR.boards[g.code]={m:v.m||{},me:f.uid}; renderGroups();},()=>{GR.err=true;renderGroups();});
+  });
+}
+const newCode=()=>{const a='abcdefghjkmnpqrstuvwxyz23456789',b=crypto.getRandomValues(new Uint8Array(8));return [...b].map(x=>a[x%a.length]).join('');};
+async function joinGroup(code,name){
+  const f=await fb(), r=gref(f,code);
+  if(name){await r.child('n').set(name);} else {const s=await r.child('n').get(); if(!s.exists()) throw new Error('nogroup'); name=s.val();}
+  await r.child('m/'+f.uid).set(myRow());
+  if(!S.groups.some(g=>g.code===code)) S.groups.push({code,name}); save(); watchGroups(); renderGroups();
+  return name;
+}
+async function leaveGroup(g){
+  if(!confirm(`לצאת מהקבוצה "${g.name}"? השם שלך יימחק מהטבלה שלה.`)) return;
+  try{const f=await fb(); if(GR.subs[g.code]){GR.subs[g.code].off();delete GR.subs[g.code];} await gref(f,g.code).child('m/'+f.uid).remove();}
+  catch(e){return toast('אין חיבור לאינטרנט. אפשר לנסות שוב אחר כך');}
+  S.groups=S.groups.filter(x=>x!==g); delete GR.boards[g.code]; save(); renderGroups(); toast('יצאת מהקבוצה');
+}
+const inviteUrl=code=>location.origin+location.pathname.replace(/index\.html$/,'')+'?join='+code;
+async function invite(g){
+  const url=inviteUrl(g.code), text=`בואו להתחרות איתי מי שותה יותר מים 💧 בקבוצה "${g.name}" באפליקציה לגימה`;
+  try{ if(navigator.share){await navigator.share({title:'לגימה',text,url});return;} }catch(e){if(e.name==='AbortError')return;}
+  try{await navigator.clipboard.writeText(text+'\n'+url);toast('הקישור הועתק. אפשר להדביק אותו בוואטסאפ');}
+  catch(e){prompt('הקישור להזמנה:',url);}
+}
+function renderGroups(){
+  const box=$('groups'); if(!box) return; box.textContent='';
+  if(!S.groups.length){const p=document.createElement('p');p.className='dim';p.textContent='פותחים קבוצה, שולחים קישור לחברות, וכל אחת רואה כמה כולן שתו היום.';box.append(p);}
+  if(GR.err&&S.groups.length){const p=document.createElement('p');p.className='dim';p.textContent='אין חיבור כרגע, הטבלה תתעדכן כשיחזור האינטרנט.';box.append(p);}
+  const t=today(), old=Date.now()-14*864e5;
+  S.groups.forEach(g=>{
+    const card=document.createElement('div'); card.className='group';
+    const head=document.createElement('div'); head.className='ghead';
+    const h=document.createElement('b'); h.textContent=g.name;
+    const inv=document.createElement('button'); inv.className='main small'; inv.textContent='הזמנת חברות'; inv.onclick=()=>invite(g);
+    head.append(h,inv); card.append(head);
+    const b=GR.boards[g.code];
+    if(!b){const p=document.createElement('p');p.className='dim';p.textContent='טוען...';card.append(p);}
+    else{
+      const rows=Object.entries(b.m).filter(([,m])=>m&&typeof m.name==='string'&&m.at>old)
+        .map(([id,m])=>({id,name:m.name,ml:m.day===t?+m.ml||0:0,goal:+m.goal||1500,streak:m.day===t||m.day===shift(t,-1)?+m.streak||0:0,skin:m.skin}))
+        .sort((a,c)=>c.ml-a.ml||c.streak-a.streak);
+      rows.forEach((m,i)=>{
+        const r=document.createElement('div'); r.className='grow'+(m.id===b.me?' me':'');
+        const n=document.createElement('span'); n.className='gname'; n.textContent=`${['🥇','🥈','🥉'][i]||(i+1)+'.'} ${m.name}${m.id===b.me?' (אני)':''}`;
+        const v=document.createElement('span'); v.className='gml'; v.textContent=`${(m.ml/1000).toFixed(1)} ל׳`+(m.streak?` · 🔥${m.streak}`:'');
+        const bar=document.createElement('div'); bar.className='gbar'; const fill=document.createElement('i'); fill.style.width=Math.min(100,m.ml/m.goal*100)+'%'; if(m.ml>=m.goal) fill.className='done'; bar.append(fill);
+        r.append(n,v,bar); card.append(r);
+      });
+      if(rows.length<2){const p=document.createElement('p');p.className='dim';p.textContent='עוד אין כאן חברות. שלחי להן את הקישור!';card.append(p);}
+    }
+    const foot=document.createElement('div'); foot.className='gfoot';
+    const c=document.createElement('span'); c.textContent='קוד: '+g.code;
+    const lv=document.createElement('button'); lv.className='x'; lv.textContent='יציאה'; lv.onclick=()=>leaveGroup(g);
+    foot.append(c,lv); card.append(foot); box.append(card);
+  });
+}
+// One dialog for creating a group, joining by code and accepting an invite link.
+function groupDialog(mode,code,gname){
+  const d=$('dGroup'); d.dataset.mode=mode; d.dataset.code=code||'';
+  $('gTitle').textContent=mode==='new'?'קבוצה חדשה':mode==='code'?'הצטרפות עם קוד':`הוזמנת לקבוצה "${gname}"`;
+  $('gGroupL').hidden=mode!=='new'; $('gCodeL').hidden=mode!=='code';
+  $('gName').value=S.name; $('gGroup').value=''; $('gCode').value=''; $('gErr').textContent='';
+  d.showModal();
+}
+$('gNew').onclick=()=>groupDialog('new'); $('gJoin').onclick=()=>groupDialog('code');
+$('gCancel').onclick=()=>$('dGroup').close();
+$('gForm').onsubmit=async e=>{
+  e.preventDefault(); const d=$('dGroup'), mode=d.dataset.mode, err=$('gErr'), name=cleanName($('gName').value);
+  if(!name) return err.textContent='צריך לכתוב שם שהחברות יראו.';
+  let code=d.dataset.code, gname=null;
+  if(mode==='new'){gname=cleanName($('gGroup').value).slice(0,30); if(!gname) return err.textContent='איך לקרוא לקבוצה?'; code=newCode();}
+  if(mode==='code'){code=$('gCode').value.trim().toLowerCase(); if(!CODE_RE.test(code)) return err.textContent='הקוד הוא 8 אותיות ומספרים באנגלית.';}
+  if(S.groups.some(g=>g.code===code)){d.close();return toast('את כבר בקבוצה הזאת');}
+  if(S.groups.length>=5) return err.textContent='אפשר להיות בעד 5 קבוצות.';
+  S.name=name; save(); err.textContent='מתחבר...'; $('gOk').disabled=true;
+  try{const n=await joinGroup(code,gname); d.close(); toast(mode==='new'?'הקבוצה נפתחה! עכשיו שולחים קישור לחברות':`הצטרפת לקבוצה "${n}"`); if(mode==='new') invite(S.groups.at(-1));}
+  catch(x){err.textContent=x.message==='nogroup'?'לא מצאתי קבוצה עם הקוד הזה.':'אין חיבור לאינטרנט, נסי שוב.';}
+  finally{$('gOk').disabled=false;}
+};
+// An invite link: ?join=CODE. Clean it off the address so a reload doesn't ask again.
+(async()=>{
+  const code=new URLSearchParams(location.search).get('join'); if(!code) return;
+  history.replaceState(null,'',location.pathname);
+  if(!CODE_RE.test(code)) return toast('הקישור הזה לא תקין');
+  if(S.groups.some(g=>g.code===code)) return toast('את כבר בקבוצה הזאת');
+  try{const f=await fb(), s=await gref(f,code).child('n').get(); if(!s.exists()) return toast('הקבוצה מהקישור לא קיימת');
+    const go=()=>groupDialog('link',code,s.val()); if($('dSetup').open) $('dSetup').addEventListener('close',go,{once:true}); else go();}
+  catch(e){toast('אין חיבור לאינטרנט, אז אי אפשר להצטרף עכשיו. אפשר להיכנס שוב לקישור אחר כך');}
+})();
 
 /* ---- shell ---- */
 const TITLES={today:'היום',game:'ג׳ונגל גומי',wheel:'גלגל הפרסים',shop:'החנות',more:'ההתקדמות שלי'};
@@ -829,13 +983,14 @@ function go(p){
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));
 let tt; function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2600);}
 function party(){for(let i=0;i<28;i++){const d=document.createElement('div');d.className='drop';d.textContent=i%3?'💧':'🪙';d.style.left=Math.random()*96+'vw';d.style.animationDelay=Math.random()*.7+'s';document.body.append(d);setTimeout(()=>d.remove(),3000);}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else{render();resume();wheelOn();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else{render();resume();wheelOn();syncGroups();}});
 setInterval(()=>{if(!G.on&&!document.hidden)render();},60000);
 document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{setGoal(+b.dataset.g);S.setup=true;save();$('dSetup').close();render();});
 $('dSetup').oncancel=e=>e.preventDefault();
 
 go('today');
 if(!S.setup) $('dSetup').showModal();
+watchGroups(); syncGroups();
 if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

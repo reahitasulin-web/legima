@@ -1,5 +1,5 @@
 // Network first (so updates arrive), cached copy when offline.
-const CACHE = 'legima-6';
+const CACHE = 'legima-7';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
